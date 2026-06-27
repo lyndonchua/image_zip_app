@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Image ZIP Downloader</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 900px;
+      margin: 30px auto;
+      padding: 20px;
+      background: #f5f5f5;
+      color: #222;
+    }
+    .card {
+      background: #fff;
+      padding: 24px;
+      border-radius: 14px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+    }
+    textarea {
+      width: 100%;
+      min-height: 230px;
+      padding: 14px;
+      font-size: 15px;
+      border: 1px solid #ccc;
+      border-radius: 10px;
+      box-sizing: border-box;
+      resize: vertical;
+    }
+    button {
+      margin-top: 14px;
+      padding: 12px 18px;
+      border: none;
+      border-radius: 10px;
+      background: #111;
+      color: white;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    button:disabled {
+      background: #999;
+      cursor: not-allowed;
+    }
+    #status {
+      margin-top: 18px;
+      white-space: pre-wrap;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .small {
+      color: #666;
+      font-size: 13px;
+    }
+    input {
+      width: 100%;
+      padding: 12px;
+      margin-top: 10px;
+      font-size: 15px;
+      border: 1px solid #ccc;
+      border-radius: 10px;
+      box-sizing: border-box;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Image ZIP Downloader</h1>
+    <p>Paste direct image URLs below, one per line. The app will download them and create a ZIP file.</p>
+    <p class="small">Use only images you own or have permission to download. Some websites block browser downloads through CORS.</p>
+
+    <label><strong>ZIP file name</strong></label>
+    <input id="zipName" value="images.zip" />
+
+    <label><strong>Image URLs</strong></label>
+    <textarea id="urls" placeholder="https://example.com/image1.jpg&#10;https://example.com/image2.png"></textarea>
+
+    <button id="downloadBtn">Download Images as ZIP</button>
+    <div id="status"></div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+  <script>
+    const btn = document.getElementById('downloadBtn');
+    const statusBox = document.getElementById('status');
+
+    function getExtension(url, contentType) {
+      try {
+        const clean = url.split('?')[0].split('#')[0];
+        const ext = clean.match(/\.(jpg|jpeg|png|gif|webp|bmp|svg)$/i);
+        if (ext) return ext[1].toLowerCase();
+      } catch (e) {}
+      if (contentType) {
+        if (contentType.includes('jpeg')) return 'jpg';
+        if (contentType.includes('png')) return 'png';
+        if (contentType.includes('gif')) return 'gif';
+        if (contentType.includes('webp')) return 'webp';
+        if (contentType.includes('svg')) return 'svg';
+      }
+      return 'jpg';
+    }
+
+    function normaliseZipName(name) {
+      name = (name || 'images.zip').trim();
+      return name.toLowerCase().endsWith('.zip') ? name : name + '.zip';
+    }
+
+    btn.addEventListener('click', async () => {
+      const urls = document.getElementById('urls').value
+        .split('\n')
+        .map(x => x.trim())
+        .filter(Boolean);
+
+      if (!urls.length) {
+        statusBox.textContent = 'Please paste at least one image URL.';
+        return;
+      }
+
+      btn.disabled = true;
+      statusBox.textContent = 'Starting...\n';
+      const zip = new JSZip();
+      let success = 0;
+      let failed = 0;
+
+      for (let i = 0; i < urls.length; i++) {
+        const url = urls[i];
+        try {
+          statusBox.textContent += `Downloading ${i + 1}/${urls.length}: ${url}\n`;
+          const response = await fetch(url, { mode: 'cors' });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const blob = await response.blob();
+          if (!blob.type.startsWith('image/') && !url.match(/\.(jpg|jpeg|png|gif|webp|bmp|svg)(\?|#|$)/i)) {
+            throw new Error('Not detected as an image');
+          }
+          const ext = getExtension(url, blob.type);
+          const filename = String(i + 1).padStart(3, '0') + '.' + ext;
+          zip.file(filename, blob);
+          success++;
+        } catch (err) {
+          failed++;
+          statusBox.textContent += `Failed: ${url}\nReason: ${err.message}\n`;
+        }
+      }
+
+      if (success === 0) {
+        statusBox.textContent += '\nNo images downloaded. The site may block browser access. Try direct image URLs or use the Python version.';
+        btn.disabled = false;
+        return;
+      }
+
+      statusBox.textContent += '\nCreating ZIP...\n';
+      const content = await zip.generateAsync({ type: 'blob' });
+      saveAs(content, normaliseZipName(document.getElementById('zipName').value));
+      statusBox.textContent += `Done. ${success} image(s) saved. ${failed} failed.`;
+      btn.disabled = false;
+    });
+  </script>
+</body>
+</html>
